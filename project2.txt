@@ -1,0 +1,127 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.preprocessing import StandardScaler
+from sklearn.cluster import KMeans
+from sklearn.decomposition import PCA
+
+# Set plot style and random seed
+sns.set_theme(style="whitegrid")
+np.random.seed(42)
+
+# ==========================================
+# 1. GENERATE SYNTHETIC CUSTOMER DATASET
+# ==========================================
+n_customers = 500
+
+customer_ids = [f"CUST-{1000 + i}" for i in range(n_customers)]
+age = np.random.randint(18, 70, size=n_customers)
+income = np.random.normal(55000, 20000, size=n_customers).clip(18000, 150000)
+
+# Behavioral data: Recency (days since last purchase), Frequency (total transactions), Monetary (total spent)
+recency = np.random.exponential(scale=30, size=n_customers).astype(int) + 1
+frequency = np.random.poisson(lam=12, size=n_customers).clip(1, 50)
+monetary = frequency * np.random.uniform(20, 150, size=n_customers) + np.random.normal(100, 50, size=n_customers)
+monetary = np.clip(monetary, 50, 10000)
+
+df = pd.DataFrame({
+    'CustomerID': customer_ids,
+    'Age': age,
+    'AnnualIncome': np.round(income, 2),
+    'Recency': recency,
+    'Frequency': frequency,
+    'Monetary': np.round(monetary, 2)
+})
+
+print("--- Sample Raw Customer Data ---")
+print(df.head(), "\n")
+
+# ==========================================
+# 2. FEATURE SELECTION & PREPROCESSING
+# ==========================================
+# Features for segmentation
+features = ['Age', 'AnnualIncome', 'Recency', 'Frequency', 'Monetary']
+X = df[features]
+
+# Standardize features (Mean=0, StdDev=1) because K-Means is scale-sensitive
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
+
+# ==========================================
+# 3. K-MEANS CLUSTERING
+# ==========================================
+# Using 4 clusters for segmentation (e.g., High Spenders, At-Risk, Loyal, New/Low Value)
+k = 4
+kmeans = KMeans(n_clusters=k, random_state=42, n_init=10)
+df['Cluster'] = kmeans.fit_predict(X_scaled)
+
+# ==========================================
+# 4. SEGMENT ANALYSIS & PROFILING
+# ==========================================
+# Calculate mean metrics for each cluster to profile them
+cluster_profile = df.groupby('Cluster')[features].mean().round(2)
+cluster_profile['CustomerCount'] = df.groupby('Cluster')['CustomerID'].count()
+
+print("--- Cluster Summary Profiles ---")
+print(cluster_profile, "\n")
+
+# Assign descriptive names based on characteristics
+cluster_names = {
+    0: "Loyal High-Spenders",
+    1: "Recent / Low-Value Buyers",
+    2: "At-Risk / Lapsed Customers",
+    3: "Mid-Tier Regulars"
+}
+df['Segment'] = df['Cluster'].map(cluster_names)
+
+# ==========================================
+# 5. VISUALIZATIONS
+# ==========================================
+fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+fig.suptitle("Customer Segmentation & Behavioral Analysis", fontsize=16, fontweight='bold')
+
+# Plot 1: Income vs Spending (Monetary) by Cluster
+sns.scatterplot(
+    data=df, x='AnnualIncome', y='Monetary', hue='Segment', 
+    palette='Set1', s=70, alpha=0.8, ax=axes[0, 0]
+)
+axes[0, 0].set_title("Annual Income vs Total Spending")
+axes[0, 0].set_xlabel("Annual Income ($)")
+axes[0, 0].set_ylabel("Monetary Value ($)")
+
+# Plot 2: Recency vs Frequency by Cluster
+sns.scatterplot(
+    data=df, x='Recency', y='Frequency', hue='Segment', 
+    palette='Set1', s=70, alpha=0.8, ax=axes[0, 1]
+)
+axes[0, 1].set_title("Recency vs Frequency")
+axes[0, 1].set_xlabel("Recency (Days Since Last Purchase)")
+axes[0, 1].set_ylabel("Frequency (Total Purchases)")
+
+# Plot 3: 2D Projection using PCA
+pca = PCA(n_components=2)
+X_pca = pca.fit_transform(X_scaled)
+df['PCA1'] = X_pca[:, 0]
+df['PCA2'] = X_pca[:, 1]
+
+sns.scatterplot(
+    data=df, x='PCA1', y='PCA2', hue='Segment', 
+    palette='Set1', s=70, alpha=0.8, ax=axes[1, 0]
+)
+axes[1, 0].set_title("2D PCA Cluster Distribution")
+axes[1, 0].set_xlabel("PCA Component 1")
+axes[1, 0].set_ylabel("PCA Component 2")
+
+# Plot 4: Customer Distribution per Segment
+sns.countplot(
+    data=df, x='Segment', palette='Set1', ax=axes[1, 1]
+)
+axes[1, 1].set_title("Customer Count per Segment")
+axes[1, 1].set_xlabel("Segment")
+axes[1, 1].set_ylabel("Number of Customers")
+axes[1, 1].tick_params(axis='x', rotation=15)
+
+plt.tight_layout()
+plt.show()
